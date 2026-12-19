@@ -1,0 +1,38 @@
+# Dataset & large archives (DO NOT push to GitHub)
+Resumes-20261219T160504Z-1-001/
+Resumes-20261219T160504Z-1-001.zip
+Resumes/
+dataset/
+datasets/
+*.zip
+*.tar
+*.tar.gz
+*.rar
+*.7z
+
+# Common data / model artifacts
+data/raw/
+data/interim/
+data/processed/
+checkpoints/
+models/
+*.pt
+*.pth
+*.bin
+*.onnx
+*.safetensors
+
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Secrets & OS files
+.env
+.DS_Store
+Thumbs.db
