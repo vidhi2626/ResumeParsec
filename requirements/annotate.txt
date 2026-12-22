@@ -1,0 +1,5 @@
+# PROVISIONAL — Isolated annotation environment (.venv-annotate)
+# Python 3.11.9 (or Docker) | DO NOT create/install until Phase 5.
+# Isolated because Label Studio pins can conflict with pydantic>=2 and transformers.
+
+# label-studio>=1.12  # PROVISIONAL — verify Python 3.11 & Windows compatibility or use Docker

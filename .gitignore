@@ -2,6 +2,8 @@
 Resumes-20261219T160504Z-1-001/
 Resumes-20261219T160504Z-1-001.zip
 Resumes/
+Dataset/
+Dataset/_Metadata/
 dataset/
 datasets/
 *.zip
@@ -12,27 +14,61 @@ datasets/
 
 # Common data / model artifacts
 data/raw/
+data/extracted/
 data/interim/
 data/processed/
+data/annotations/
+data/splits/
 checkpoints/
 models/
+models/pretrained/
+models/fine_tuned/
+models/optimized/
 *.pt
 *.pth
 *.bin
+*.ftz
 *.onnx
 *.safetensors
+*.arrow
+*.parquet
+
+# Databases & candidate-bearing generated reports
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+exports/
+reports/
+*.xlsx
+*.xls
 
 # Python & virtual environments
 __pycache__/
 *.py[cod]
 *$py.class
 .venv/
+.venv-*/
 venv/
 env/
 .pytest_cache/
 .ipynb_checkpoints/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
 
-# Secrets & OS files
+# Secrets, logs & OS files
 .env
+.env.*
+*.pem
+*.key
+credentials*.json
+secrets*.yaml
+*.log
+logs/
 .DS_Store
 Thumbs.db

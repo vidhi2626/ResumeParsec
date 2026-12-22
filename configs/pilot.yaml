@@ -1,0 +1,49 @@
+random_seed: 42
+total_target: 50
+
+format_quotas:
+  pdf: 18
+  docx: 12
+  doc: 7
+  rtf: 3
+  jpg: 3
+  jpeg: 2
+  png: 2
+  txt: 3
+
+# Priority order inside each format quota for stratified diversity:
+# 1. Preliminary English (initial implementation language)
+# 2. Unknown_Language (likely mixed/English resumes without folder hint)
+# 3. Small sample of other preliminary languages (smoke-test multilingual readiness)
+language_priority:
+  english_share_target: 0.50
+  unknown_share_target: 0.35
+  other_share_target: 0.15
+
+expected_extraction_methods:
+  pdf: pypdfium2_or_paddleocr_conditional
+  docx: python_docx
+  doc: libreoffice_then_docx_or_pdf
+  rtf: libreoffice_then_docx_or_pdf
+  txt: stdlib_encoding_aware
+  jpg: opencv_then_paddleocr_cpu
+  jpeg: opencv_then_paddleocr_cpu
+  png: opencv_then_paddleocr_cpu
+
+benchmark_plan:
+  hardware_target: "8 GB RAM, CPU-only, offline"
+  standard_page_range: [1, 3]
+  e2e_target_p50_seconds: 5.0
+  e2e_target_p95_seconds: 10.0
+  metrics:
+    - file_identification_ms
+    - digital_text_extraction_ms
+    - ocr_processing_ms
+    - page_count
+    - text_extraction_completeness
+    - reading_order_score
+    - cer_requires_manual_reference
+    - wer_requires_manual_reference
+    - peak_process_tree_rss_mb
+    - cold_start_latency_ms
+    - warm_processing_latency_ms

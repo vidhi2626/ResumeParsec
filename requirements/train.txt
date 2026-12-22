@@ -1,0 +1,17 @@
+# PROVISIONAL — Training, evaluation & ONNX export environment (.venv-train)
+# Python 3.11.9 | Dev host has RTX 4060 Laptop GPU (8 GB VRAM, CUDA driver 12.6)
+# DO NOT create/install until Phase 7. Isolate from PaddlePaddle (.venv-inference).
+
+pyyaml>=6.0
+pydantic>=2.6,<3.0
+pytest>=8.0
+
+# Training stack (PROVISIONAL — select CUDA 12.x wheel or CPU wheel in Phase 7)
+# torch>=2.2
+# transformers>=4.40
+# datasets>=2.18
+# accelerate>=0.28
+# seqeval>=1.2.2
+# optimum[onnxruntime]>=1.18
+# onnx>=1.15
+# numpy>=1.26,<2.0  # PROVISIONAL

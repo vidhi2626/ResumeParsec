@@ -1,0 +1,112 @@
+# Canonical language name & ISO 639-1 mapping for Phase 2A preliminary folder/filename classification.
+# Keys are lowercased normalized aliases (diacritics stripped, punctuation collapsed to spaces).
+# Ambiguous names like "dennis" are intentionally listed under ambiguous_aliases.
+
+aliases:
+  english: { name: English, code: en }
+  en: { name: English, code: en }
+  eng: { name: English, code: en }
+  french: { name: French, code: fr }
+  francais: { name: French, code: fr }
+  fr: { name: French, code: fr }
+  german: { name: German, code: de }
+  deutsch: { name: German, code: de }
+  de: { name: German, code: de }
+  spanish: { name: Spanish, code: es }
+  espanol: { name: Spanish, code: es }
+  resume spanish: { name: Spanish, code: es }
+  spanishresume: { name: Spanish, code: es }
+  es: { name: Spanish, code: es }
+  portuguese: { name: Portuguese, code: pt }
+  portugues: { name: Portuguese, code: pt }
+  portuguesresume: { name: Portuguese, code: pt }
+  portugues resume: { name: Portuguese, code: pt }
+  pt: { name: Portuguese, code: pt }
+  japanese: { name: Japanese, code: ja }
+  japan: { name: Japanese, code: ja }
+  japanese resume: { name: Japanese, code: ja }
+  ja: { name: Japanese, code: ja }
+  jp: { name: Japanese, code: ja }
+  albanian: { name: Albanian, code: sq }
+  sq: { name: Albanian, code: sq }
+  arabic: { name: Arabic, code: ar }
+  ar: { name: Arabic, code: ar }
+  bahasa melayu: { name: Malay, code: ms }
+  malay: { name: Malay, code: ms }
+  ms: { name: Malay, code: ms }
+  bosnian: { name: Bosnian, code: bs }
+  bs: { name: Bosnian, code: bs }
+  czech: { name: Czech, code: cs }
+  cs: { name: Czech, code: cs }
+  dutch: { name: Dutch, code: nl }
+  nl: { name: Dutch, code: nl }
+  greece: { name: Greek, code: el }
+  greek: { name: Greek, code: el }
+  el: { name: Greek, code: el }
+  hungarian: { name: Hungarian, code: hu }
+  hu: { name: Hungarian, code: hu }
+  iceland: { name: Icelandic, code: is }
+  icelandic: { name: Icelandic, code: is }
+  is: { name: Icelandic, code: is }
+  irish: { name: Irish, code: ga }
+  ga: { name: Irish, code: ga }
+  italian: { name: Italian, code: it }
+  italy: { name: Italian, code: it }
+  it: { name: Italian, code: it }
+  latvian: { name: Latvian, code: lv }
+  lv: { name: Latvian, code: lv }
+  mandarin chinese: { name: Chinese, code: zh }
+  chinese: { name: Chinese, code: zh }
+  mandarin: { name: Chinese, code: zh }
+  zh: { name: Chinese, code: zh }
+  norwegian: { name: Norwegian, code: "no" }
+  "no": { name: Norwegian, code: "no" }
+  polish: { name: Polish, code: pl }
+  pl: { name: Polish, code: pl }
+  romania: { name: Romanian, code: ro }
+  romanian: { name: Romanian, code: ro }
+  ro: { name: Romanian, code: ro }
+  russian: { name: Russian, code: ru }
+  ru: { name: Russian, code: ru }
+  slovenian: { name: Slovenian, code: sl }
+  sl: { name: Slovenian, code: sl }
+  sweden: { name: Swedish, code: sv }
+  swedish: { name: Swedish, code: sv }
+  sv: { name: Swedish, code: sv }
+  turkish: { name: Turkish, code: tr }
+  tr: { name: Turkish, code: tr }
+  hindi: { name: Hindi, code: hi }
+  hi: { name: Hindi, code: hi }
+  gujarati: { name: Gujarati, code: gu }
+  gu: { name: Gujarati, code: gu }
+  danish: { name: Danish, code: da }
+  da: { name: Danish, code: da }
+
+# Filename prefix hints (matched against `<prefix>_` or `<prefix>-` at start of filename)
+filename_prefixes:
+  en: { name: English, code: en }
+  fr: { name: French, code: fr }
+  de: { name: German, code: de }
+  es: { name: Spanish, code: es }
+  pt: { name: Portuguese, code: pt }
+  ja: { name: Japanese, code: ja }
+  zh: { name: Chinese, code: zh }
+  ar: { name: Arabic, code: ar }
+  hi: { name: Hindi, code: hi }
+  gu: { name: Gujarati, code: gu }
+  it: { name: Italian, code: it }
+  nl: { name: Dutch, code: nl }
+  ru: { name: Russian, code: ru }
+  pl: { name: Polish, code: pl }
+  sv: { name: Swedish, code: sv }
+  tr: { name: Turkish, code: tr }
+  ro: { name: Romanian, code: ro }
+  cs: { name: Czech, code: cs }
+  el: { name: Greek, code: el }
+  hu: { name: Hungarian, code: hu }
+  da: { name: Danish, code: da }
+  "no": { name: Norwegian, code: "no" }
+
+# Ambiguous folder names that must NOT be silently assumed as a language
+ambiguous_aliases:
+  dennis: "Folder name 'Dennis' may indicate Danish or a person/source name; requires content verification."

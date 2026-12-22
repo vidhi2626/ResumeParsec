@@ -1,0 +1,38 @@
+pdf:
+  primary_library: pypdfium2
+  min_chars_per_page_for_digital: 40
+  min_printable_ratio: 0.80
+  mixed_content_image_count_threshold: 1
+  column_gap_ratio_threshold: 0.08
+  line_y_tolerance_pt: 3.5
+
+docx:
+  extract_headers_footers: true
+  extract_tables: true
+  extract_hyperlinks: true
+  detect_embedded_images: true
+
+libreoffice:
+  executable: soffice
+  conversion_timeout_seconds: 30
+  max_conversions: 1
+  target_format_doc: docx
+  target_format_rtf: docx
+  disable_macros: true
+  block_external_content: true
+
+txt:
+  encodings_priority:
+    - utf-8-sig
+    - utf-8
+    - utf-16
+    - cp1252
+    - latin-1
+
+limits:
+  max_file_size_mb: 15
+  max_pages: 15
+
+ocr:
+  enabled_in_phase_3b: false
+  lazy_load: true

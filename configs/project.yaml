@@ -1,0 +1,109 @@
+project:
+  name: ResumeParsec
+  version: "0.1.0"
+  initial_language: en
+  roadmap_phase: 1
+
+hardware_target:
+  mode: cpu
+  ram_gb: 8
+  has_dedicated_gpu: false
+  batch_size: 1
+  offline_inference_required: true
+  no_dedicated_server: true
+  no_mandatory_paid_apis: true
+
+performance_targets:
+  standard_page_range: [1, 3]
+  e2e_latency_p50_seconds: 5.0
+  e2e_latency_p95_seconds: 10.0
+  allow_silent_truncation: false
+  entity_f1_min: 0.95
+  contact_exact_match_min: 0.98
+  core_sections_f1_min: 0.95
+  relationship_accuracy_min: 0.90
+  fabricated_info_max: 0.0
+
+paths:
+  source_resumes_readonly: Resumes-20261219T160504Z-1-001/Resumes
+  dataset_organized: Dataset
+  dataset_metadata: Dataset/_Metadata
+  data_raw: data/raw
+  data_extracted: data/extracted
+  data_processed: data/processed
+  data_annotations: data/annotations
+  data_splits: data/splits
+  models_pretrained: models/pretrained
+  models_fine_tuned: models/fine_tuned
+  models_optimized: models/optimized
+  docs: docs
+  configs: configs
+
+ingestion:
+  max_file_size_mb: 15
+  max_pages: 15
+  max_conversions: 1
+  max_zip_entries: 50
+  max_zip_uncompressed_mb: 50
+  supported_formats:
+    - pdf
+    - docx
+    - doc
+    - txt
+    - jpg
+    - jpeg
+    - png
+  planned_later_formats:
+    - rtf
+  deferred_formats:
+    - xls
+    - xlsx
+  never_execute_formats:
+    - docm
+    - lnk
+    - exe
+    - bat
+    - cmd
+    - ps1
+
+pdf:
+  primary_library: pypdfium2
+  modular_fallback_candidate: pymupdf
+  pymupdf_installed: false
+
+ocr:
+  primary_engine: paddleocr
+  backend: paddlepaddle_cpu
+  det_model_name: PP-OCRv5_mobile_det
+  rec_model_name: en_PP-OCRv5_mobile_rec
+  use_doc_orientation_classify: false
+  use_doc_unwarping: false
+  fallback_engine: tesseract
+  lazy_load: true
+  offline_inference_required: true
+
+language_detection:
+  engine: fasttext
+  model_variant: lid.176.ftz
+
+nlp:
+  primary_model: FacebookAI/xlm-roberta-base
+  lightweight_alternative: microsoft/Multilingual-MiniLM-L12-H384
+  max_seq_length: 512
+  chunk_stride: 128
+  inference_runtime: onnxruntime
+  quantization: int8_dynamic
+  lazy_load: true
+  preserve_original_language: true
+
+splits:
+  train: 0.70
+  val: 0.15
+  test: 0.15
+  split_unit: resume
+  freeze_test_set: true
+
+database:
+  engine: sqlite
+  path: data/resumeparsec.db
+  foreign_keys: true
