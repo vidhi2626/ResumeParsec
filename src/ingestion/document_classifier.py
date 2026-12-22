@@ -146,6 +146,12 @@ def detect_file_format(file_path: Path) -> FormatInspection:
         return FormatInspection(ext, f"{ext}_archive", "archive_not_extracted", "Archive file; not auto-extracted.")
 
     if ext == "txt":
+        # Exempt valid Unicode BOMs (UTF-16 LE/BE, UTF-8 BOM) before null-byte check.
+        has_utf8_bom = header.startswith(b"\xef\xbb\xbf")
+        has_utf16_le_bom = header.startswith(b"\xff\xfe")
+        has_utf16_be_bom = header.startswith(b"\xfe\xff")
+        if has_utf8_bom or has_utf16_le_bom or has_utf16_be_bom:
+            return FormatInspection(ext, "txt", "signature_ok")
         # Check for null bytes (likely binary mislabeled as .txt)
         if b"\x00" in header:
             return FormatInspection(ext, "binary_suspect", "extension_mismatch", "Binary null bytes detected in .txt file.")

@@ -289,6 +289,7 @@ class PdfExtractor(BaseExtractor):
         return CommonDocument(
             document_id=doc_id,
             source_format="pdf",
+            detected_format="pdf",
             source_filename=file_path.name,
             original_extracted_text=assembler.full_text,
             pages=pages_info,

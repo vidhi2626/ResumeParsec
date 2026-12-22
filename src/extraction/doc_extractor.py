@@ -33,12 +33,36 @@ def find_soffice() -> str | None:
     return None
 
 
+def _write_hardened_lo_profile(profile_dir: Path) -> Path:
+    """Write explicit LibreOffice security preferences into an isolated temporary profile.
+
+    NOTE: LibreOffice headless mode + isolated profile is defense-in-depth, NOT a full OS sandbox.
+    Actual behavior of these keys MUST be verified once LibreOffice is installed.
+    """
+    user_dir = profile_dir / "user"
+    user_dir.mkdir(parents=True, exist_ok=True)
+    xcu_path = user_dir / "registrymodifications.xcu"
+    xcu_content = """<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <item oor:path="/org.openoffice.Office.Common/Security/Scripting">
+    <prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop>
+    <prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop>
+  </item>
+  <item oor:path="/org.openoffice.Office.Writer/Content/Update">
+    <prop oor:name="Link" oor:op="fuse"><value>0</value></prop>
+  </item>
+</oor:items>
+"""
+    xcu_path.write_text(xcu_content, encoding="utf-8")
+    return xcu_path
+
+
 def convert_via_libreoffice(
     source_path: Path,
     target_format: str = "docx",
     timeout_seconds: int = 30,
 ) -> tuple[Path | None, Path | None, str | None]:
-    """Convert a legacy document using an isolated LibreOffice profile.
+    """Convert a legacy document using an isolated, hardened LibreOffice profile.
 
     Returns (converted_path, temp_dir_to_clean, error_message).
     """
@@ -51,6 +75,7 @@ def convert_via_libreoffice(
     out_dir = tmp_dir / "out"
     profile_dir.mkdir()
     out_dir.mkdir()
+    _write_hardened_lo_profile(profile_dir)
 
     profile_uri = profile_dir.as_uri()
     cmd = [

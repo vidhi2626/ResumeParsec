@@ -75,6 +75,7 @@ def make_error_document(
     extraction_method: str,
     status: str,
     error: str,
+    detected_format: str | None = None,
     warnings: list[str] | None = None,
     provenance: dict[str, Any] | None = None,
 ) -> CommonDocument:
@@ -82,6 +83,7 @@ def make_error_document(
     return CommonDocument(
         document_id=document_id,
         source_format=source_format,
+        detected_format=detected_format or source_format,
         source_filename=file_path.name,
         original_extracted_text="",
         extraction_method=extraction_method,

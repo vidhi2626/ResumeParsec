@@ -103,14 +103,17 @@ class FileRouter:
 
         doc = extractor.extract(file_path, document_id=doc_id)
         total_ms = round((time.perf_counter() - t_start) * 1000, 3)
+        ext_format = info.original_extension or info.detected_format
         return doc.model_copy(
             update={
+                "source_format": ext_format,
+                "detected_format": info.detected_format,
                 "performance": ExtractionPerformance(
                     elapsed_ms=total_ms,
                     file_identification_ms=id_ms,
                     extraction_ms=doc.performance.extraction_ms,
                     peak_python_rss_mb=doc.performance.peak_python_rss_mb,
                     ocr_loaded=False,
-                )
+                ),
             }
         )

@@ -257,3 +257,134 @@ def test_router_images_suspicious_doc_rtf_and_corrupt_docx(tmp_path: Path) -> No
     fake_rtf = tmp_path / "legacy.rtf"
     fake_rtf.write_bytes(b"{\\rtf1\\ansi Hello}")
     assert router.extract(fake_rtf).extraction_status in {"unsupported", "failed"}
+
+
+# --- Phase 3B Regression Tests (BUG-3B-01, BUG-3B-02, BUG-3B-03, Text Boxes, detected_format, LO Security) ---
+
+def test_bug_3b_01_utf16_bom_and_binary_rejection(tmp_path: Path) -> None:
+    router = FileRouter()
+    sample = "Alex Morgan\nSenior Engineer\n日本語"
+
+    # UTF-8 BOM
+    p_u8 = tmp_path / "u8bom.txt"
+    p_u8.write_bytes(b"\xef\xbb\xbf" + sample.encode("utf-8"))
+    d_u8 = router.extract(p_u8)
+    assert d_u8.extraction_status == "success"
+    assert d_u8.provenance["encoding"] == "utf-8-sig"
+    assert d_u8.original_extracted_text == sample
+
+    # UTF-16 LE BOM
+    p_le = tmp_path / "u16le.txt"
+    p_le.write_bytes(b"\xff\xfe" + sample.encode("utf-16-le"))
+    d_le = router.extract(p_le)
+    assert d_le.extraction_status == "success"
+    assert d_le.provenance["encoding"] == "utf-16-le"
+    assert d_le.original_extracted_text == sample
+
+    # UTF-16 BE BOM
+    p_be = tmp_path / "u16be.txt"
+    p_be.write_bytes(b"\xfe\xff" + sample.encode("utf-16-be"))
+    d_be = router.extract(p_be)
+    assert d_be.extraction_status == "success"
+    assert d_be.provenance["encoding"] == "utf-16-be"
+    assert d_be.original_extracted_text == sample
+
+    # Genuine binary prefixed with UTF-16 BOM must still fail
+    p_fake_bom = tmp_path / "fake_bom.txt"
+    p_fake_bom.write_bytes(b"\xff\xfe\x00\x00\x01\x00\x02\x00\x03\x00")
+    d_fake = router.extract(p_fake_bom)
+    assert d_fake.extraction_status == "failed"
+
+
+def test_bug_3b_02_cp1252_not_decoded_as_utf16(tmp_path: Path) -> None:
+    router = FileRouter()
+    sample = "Alex Café — Résumé"
+    p_cp = tmp_path / "legacy_cp1252.txt"
+    p_cp.write_bytes(sample.encode("cp1252"))
+    d_cp = router.extract(p_cp)
+    assert d_cp.extraction_status == "success"
+    assert d_cp.provenance["encoding"] == "cp1252"
+    assert d_cp.original_extracted_text == sample
+    assert any("legacy fallback" in w for w in d_cp.warnings)
+
+    # Truncated UTF-16 sequence must fail cleanly
+    p_trunc = tmp_path / "trunc.txt"
+    p_trunc.write_bytes(b"\xff\xfeA\x00B")
+    assert router.extract(p_trunc).extraction_status == "failed"
+
+
+def test_bug_3b_03_docx_nested_tables_and_merged_cells(tmp_path: Path) -> None:
+    path = tmp_path / "nested_tables.docx"
+    d = Document()
+    d.add_paragraph("BEFORE_TABLE")
+    outer = d.add_table(rows=2, cols=2)
+    outer.cell(0, 0).merge(outer.cell(0, 1))
+    outer.cell(0, 0).text = "MERGED_HEADER"
+    c = outer.cell(1, 0)
+    c.text = "OUTER_LEFT"
+    mid = c.add_table(rows=1, cols=1)
+    mid_cell = mid.cell(0, 0)
+    mid_cell.text = "LEVEL2_CELL"
+    deep = mid_cell.add_table(rows=1, cols=1)
+    deep.cell(0, 0).text = "LEVEL3_CELL"
+    outer.cell(1, 1).text = "OUTER_RIGHT"
+    d.add_paragraph("AFTER_TABLE")
+    d.save(path)
+
+    doc = FileRouter().extract(path)
+    txt = doc.original_extracted_text
+    assert doc.extraction_status == "success"
+    assert txt.count("MERGED_HEADER") == 1
+    assert txt.index("BEFORE_TABLE") < txt.index("MERGED_HEADER")
+    assert txt.index("OUTER_LEFT") < txt.index("LEVEL2_CELL") < txt.index("LEVEL3_CELL") < txt.index("OUTER_RIGHT")
+    assert txt.index("OUTER_RIGHT") < txt.index("AFTER_TABLE")
+    assert all(txt[b.char_start : b.char_end] == b.text for b in doc.blocks)
+
+
+def test_docx_floating_textbox_and_alternate_content_dedup(tmp_path: Path) -> None:
+    from docx.oxml import parse_xml
+
+    path = tmp_path / "textbox.docx"
+    d = Document()
+    p = d.add_paragraph("MAIN_BODY")
+    alt_xml = (
+        '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+        'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<mc:Choice Requires=\"wps\">"
+        "<w:txbxContent><w:p><w:r><w:t>SIDEBAR_SKILL_PYTHON</w:t></w:r></w:p></w:txbxContent>"
+        "</mc:Choice>"
+        "<mc:Fallback>"
+        "<w:txbxContent><w:p><w:r><w:t>SIDEBAR_SKILL_PYTHON</w:t></w:r></w:p></w:txbxContent>"
+        "</mc:Fallback>"
+        "</mc:AlternateContent>"
+    )
+    p._p.append(parse_xml(alt_xml))
+    d.save(path)
+
+    doc = FileRouter().extract(path)
+    assert doc.extraction_status == "success"
+    assert doc.original_extracted_text.count("SIDEBAR_SKILL_PYTHON") == 1
+    assert any(b.block_type == "text_box" for b in doc.blocks)
+    assert any("floating text box" in w.lower() for w in doc.warnings)
+
+
+def test_detected_format_mismatch_and_lo_security_profile(tmp_path: Path) -> None:
+    from src.extraction.doc_extractor import _write_hardened_lo_profile
+
+    # Extension mismatch: real DOCX bytes saved as .bin
+    fake = tmp_path / "disguised.bin"
+    d = Document()
+    d.add_paragraph("Disguised DOCX content")
+    d.save(fake)
+    doc = FileRouter().extract(fake)
+    assert doc.extraction_status == "success"
+    assert doc.source_format == "bin"
+    assert doc.detected_format == "docx"
+
+    # Hardened LibreOffice profile XML verification
+    prof = tmp_path / "lo_profile"
+    xcu = _write_hardened_lo_profile(prof)
+    xml_txt = xcu.read_text(encoding="utf-8")
+    assert 'oor:name="MacroSecurityLevel"' in xml_txt and "<value>3</value>" in xml_txt
+    assert 'oor:name="DisableMacrosExecution"' in xml_txt and "<value>true</value>" in xml_txt
+    assert 'oor:name="Link"' in xml_txt and "<value>0</value>" in xml_txt

@@ -41,6 +41,7 @@ class TextBlock(BaseModel):
         "header",
         "footer",
         "hyperlink",
+        "text_box",
         "pdf_line",
         "plain_text",
     ] = "paragraph"
@@ -84,6 +85,7 @@ class CommonDocument(BaseModel):
 
     document_id: str
     source_format: str
+    detected_format: str = "unknown"
     source_filename: str
     original_extracted_text: str
     pages: list[PageInfo] = Field(default_factory=list)
