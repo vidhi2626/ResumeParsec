@@ -21,7 +21,7 @@ from docx.oxml.text.paragraph import CT_P
 from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 
-from src.extraction.base_extractor import BaseExtractor, TextAssembler, make_error_document
+from src.extraction.base_extractor import BaseExtractor, TextAssembler, make_error_document, source_document_id
 from src.schemas.document import CommonDocument, ExtractionPerformance
 
 _TXBX_TAG = qn("w:txbxContent")
@@ -176,7 +176,7 @@ class DocxExtractor(BaseExtractor):
 
     def extract(self, file_path: Path, document_id: str | None = None) -> CommonDocument:
         t0 = time.perf_counter()
-        doc_id = document_id or file_path.stem
+        doc_id = source_document_id(file_path, document_id)
         if not file_path.is_file():
             return make_error_document(
                 file_path,

@@ -72,3 +72,4 @@ secrets*.yaml
 logs/
 .DS_Store
 Thumbs.db
+~$*.docx

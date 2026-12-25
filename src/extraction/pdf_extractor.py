@@ -2,19 +2,24 @@
 
 Provides page-level digital text extraction, bounding boxes, column-aware
 reading-order sorting, scanned/mixed page detection, and OCR-required flags.
-Does NOT run OCR or import PaddleOCR/PaddlePaddle.
+Renders scans and mixed image regions for lazy English OCR.
 """
 
 from __future__ import annotations
 
 import time
+from math import ceil
+from threading import Lock
+from src.extraction.ocr import OCRService
+from src.extraction.ocr_geometry import SUSPECT
+from src.extraction.reading_order import reading_order, ruled_grid
 from dataclasses import dataclass
 from pathlib import Path
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_raw
 
-from src.extraction.base_extractor import BaseExtractor, TextAssembler, make_error_document
+from src.extraction.base_extractor import BaseExtractor, TextAssembler, make_error_document, source_document_id
 from src.schemas.document import BoundingBox, CommonDocument, ExtractionPerformance, PageInfo
 
 
@@ -122,7 +127,7 @@ def _sort_reading_order(lines: list[_RawLine], page_width: float) -> list[_RawLi
 
     mid = page_width * 0.5
     left_col = [ln for ln in lines if ln.x1 <= mid + 18.0]
-    right_col = [ln for ln in lines if ln.x0 >= mid - 18.0]
+    right_col = [ln for ln in lines if ln.x0 >= mid - 18.0 and ln.x1 > mid + 18.0]
     spanning = [ln for ln in lines if ln not in left_col and ln not in right_col]
 
     # Treat as two-column only if both columns have meaningful content & limited spanning lines.
@@ -136,16 +141,70 @@ def _sort_reading_order(lines: list[_RawLine], page_width: float) -> list[_RawLi
     return sorted(lines, key=lambda ln: (ln.y0, ln.x0))
 
 
-def _count_page_images(page) -> int:
-    """Count image page objects without rendering bitmaps."""
-    count = 0
+# PDFium calls must not overlap across worker threads.
+_PDF_LOCK = Lock()
+
+
+def display_box(line, bounds, rotation):
+    """Convert grouped unrotated text bounds to the rendered crop frame."""
+    left, bottom, right, top = bounds
+    w, h = right - left, top - bottom
+
+    def point(x, y):
+        x -= left
+        return {0: (x, y), 90: (h-y, x), 180: (w-x, h-y), 270: (y, w-x)}[rotation]
+
+    x, y = point(line.x0, line.y0)
+    u, v = point(line.x1, line.y1)
+    return BoundingBox(x0=round(min(x, u), 2), y0=round(min(y, v), 2),
+                       x1=round(max(x, u), 2), y1=round(max(y, v), 2),
+                       coordinate_system="pdf_points_top_left")
+
+
+def image_bounds(obj):
+    bounds = obj.get_bounds()
+    parent = obj.container
+    while parent is not None:
+        bounds = parent.get_matrix().on_rect(*bounds)
+        parent = parent.container
+    return bounds
+
+
+def read_raster(page, info, regions, service, assembler, warnings):
+    scale = service.settings.pdf_dpi / 72
+    service.validate_size(*(ceil(v * scale) for v in page.get_size()))
+    bitmap = page.render(scale=scale)
     try:
-        for obj in page.get_objects(filter=(pdfium_raw.FPDF_PAGEOBJ_IMAGE,)):
-            _ = obj
-            count += 1
-    except Exception:  # noqa: BLE001
-        return 0
-    return count
+        image = bitmap.to_pil().convert("RGB")
+        converter = bitmap.get_posconv(page)
+        crops = []
+        for left, bottom, right, top in regions:
+            x, y = converter.to_bitmap(left, bottom)
+            u, v = converter.to_bitmap(right, top)
+            rect = (max(0, min(x, u)), max(0, min(y, v)),
+                    min(image.width, max(x, u)), min(image.height, max(y, v)))
+            if rect[0] < rect[2] and rect[1] < rect[3]:
+                crops.append(rect)
+        if regions and not crops:
+            raise ValueError("No visible image bounds")
+        if len(crops) > 64 or sum((u-x)*(v-y) for x,y,u,v in crops) > 2 * service.settings.max_pixels:
+            raise ValueError("Too many or oversized image regions")
+        states = []
+        for rect in sorted(set(crops), key=lambda r: (r[1], r[0])) or [(0, 0, *image.size)]:
+            def project(x, y, rect=rect):
+                return ((x + rect[0]) * info.width / image.width,
+                        (y + rect[1]) * info.height / image.height)
+
+            service.read(image.crop(rect), info, assembler, warnings, project, "pdf_points_top_left",
+                         embedded=bool(regions))
+            states.append(info.ocr_status)
+        if SUSPECT in states:
+            info.ocr_status = SUSPECT
+        elif "success" in states:
+            info.ocr_status = "success"
+        return bool(regions and len(assembler.blocks) >= 4 and ruled_grid(image))
+    finally:
+        bitmap.close()
 
 
 class PdfExtractor(BaseExtractor):
@@ -156,14 +215,20 @@ class PdfExtractor(BaseExtractor):
         min_chars_for_digital: int = 40,
         min_printable_ratio: float = 0.80,
         y_tolerance_pt: float = 3.5,
+        ocr: OCRService | None = None,
     ) -> None:
+        self.ocr = ocr or OCRService()
         self._min_chars = min_chars_for_digital
         self._min_printable = min_printable_ratio
         self._y_tol = y_tolerance_pt
 
     def extract(self, file_path: Path, document_id: str | None = None) -> CommonDocument:
+        with _PDF_LOCK:
+            return self._extract(file_path, document_id)
+
+    def _extract(self, file_path, document_id):
         t0 = time.perf_counter()
-        doc_id = document_id or file_path.stem
+        doc_id = source_document_id(file_path, document_id)
         if not file_path.is_file():
             return make_error_document(
                 file_path,
@@ -184,6 +249,9 @@ class PdfExtractor(BaseExtractor):
                 error="Empty PDF file.",
             )
 
+        if file_path.stat().st_size > self.ocr.limits["max_file_size_mb"] * 1024**2:
+            return make_error_document(file_path, document_id=doc_id, source_format="pdf",
+                                       extraction_method="pypdfium2", status="failed", error="PDF too large")
         doc = None
         try:
             doc = pdfium.PdfDocument(str(file_path))
@@ -212,30 +280,34 @@ class PdfExtractor(BaseExtractor):
         pages_info: list[PageInfo] = []
         ocr_pages: list[int] = []
         warnings: list[str] = []
+        errors = []
+        attempted = False
 
         try:
+            if len(doc) > self.ocr.limits["max_pages"]:
+                return make_error_document(file_path, document_id=doc_id, source_format="pdf",
+                                           extraction_method="pypdfium2", status="failed", error="PDF page limit")
             for p_idx in range(len(doc)):
                 page_num = p_idx + 1
-                page = doc[p_idx]
-                textpage = page.get_textpage()
+                page = textpage = None
+                page_text = TextAssembler()
+                mixed_grid = False
+                warning_start = len(warnings)
                 try:
+                    page = doc[p_idx]
+                    textpage = page.get_textpage()
                     width, height = page.get_size()
                     rotation = int(page.get_rotation() or 0)
                     raw_text = textpage.get_text_range() or ""
                     clean_len = len(raw_text.strip())
                     print_ratio = _printable_ratio(raw_text)
-                    img_count = _count_page_images(page)
+                    images = list(page.get_objects(filter=(pdfium_raw.FPDF_PAGEOBJ_IMAGE,)))
+                    img_count = len(images)
 
                     unusable_layer = clean_len > 0 and print_ratio < self._min_printable
                     is_scanned = (clean_len < self._min_chars and img_count > 0) or (clean_len == 0)
-                    is_mixed = clean_len >= self._min_chars and img_count > 0
-                    needs_ocr = is_scanned or unusable_layer
-
-                    if needs_ocr:
-                        ocr_pages.append(page_num)
-                        warnings.append(f"Page {page_num} flagged for OCR (Phase 3C).")
-                    elif is_mixed:
-                        warnings.append(f"Page {page_num} contains both digital text and {img_count} image(s).")
+                    is_mixed = clean_len > 0 and img_count > 0 and not unusable_layer
+                    needs_ocr = is_scanned or unusable_layer or is_mixed
 
                     pages_info.append(
                         PageInfo(
@@ -243,6 +315,7 @@ class PdfExtractor(BaseExtractor):
                             width=round(float(width), 2),
                             height=round(float(height), 2),
                             rotation=rotation,
+                            coordinate_system="pdf_points_top_left",
                             char_count=clean_len,
                             image_count=img_count,
                             is_scanned_suspect=is_scanned,
@@ -253,26 +326,56 @@ class PdfExtractor(BaseExtractor):
                     )
 
                     if not unusable_layer and clean_len > 0:
-                        lines = _group_chars_into_lines(textpage, float(height), y_tol=self._y_tol)
-                        ordered = _sort_reading_order(lines, float(width))
+                        bounds = page.get_bbox()
+                        lines = _group_chars_into_lines(textpage, bounds[3], y_tol=self._y_tol)
+                        ordered = _sort_reading_order(lines, bounds[2] - bounds[0])
                         for ln in ordered:
-                            assembler.add_block(
+                            page_text.add_block(
                                 ln.text,
                                 block_type="pdf_line",
                                 page_number=page_num,
-                                bbox=BoundingBox(
-                                    x0=round(ln.x0, 2),
-                                    y0=round(ln.y0, 2),
-                                    x1=round(ln.x1, 2),
-                                    y1=round(ln.y1, 2),
-                                    coordinate_system="pdf_points_top_left",
-                                ),
+                                bbox=display_box(ln, bounds, rotation),
                                 extraction_method="pypdfium2",
                                 ocr_required=False,
                             )
+                    info = pages_info[-1]
+                    if needs_ocr:
+                        attempted = True
+                        regions = [image_bounds(obj) for obj in images] if is_mixed else []
+                        mixed_grid = read_raster(page, info, regions, self.ocr, page_text, warnings)
+                        info.char_count = sum(len(block.text) for block in page_text.blocks)
+                        info.ocr_required = info.ocr_status != "success"
+                        if info.ocr_required:
+                            ocr_pages.append(page_num)
+                except Exception as exc:
+                    message = f"Page {page_num}: {exc}"
+                    errors.append(message)
+                    if len(pages_info) < page_num:
+                        pages_info.append(PageInfo(page_number=page_num))
+                    pages_info[-1].errors.append(message)
+                    pages_info[-1].ocr_status = "failed"
+                    pages_info[-1].ocr_required = True
+                    ocr_pages.append(page_num)
                 finally:
-                    textpage.close()
-                    page.close()
+                    if textpage is not None:
+                        textpage.close()
+                    if page is not None:
+                        page.close()
+                info = pages_info[-1]
+                info.warnings.extend(warnings[warning_start:])
+                blocks = page_text.blocks
+                if info.errors:
+                    info.extraction_status = "partial" if blocks else "failed"
+                elif info.ocr_status == "blank" and not blocks:
+                    info.extraction_status = "empty"
+                elif info.ocr_required:
+                    info.extraction_status = "partial" if blocks else "ocr_required"
+                else:
+                    info.extraction_status = "success" if blocks else "empty"
+                if pages_info[-1].is_mixed_content and any(block.polygon for block in blocks):
+                    blocks = reading_order(blocks, ruled=mixed_grid)
+                for block in blocks:
+                    assembler.append_block(block)
         finally:
             doc.close()
 
@@ -294,16 +397,18 @@ class PdfExtractor(BaseExtractor):
             original_extracted_text=assembler.full_text,
             pages=pages_info,
             blocks=assembler.blocks,
-            extraction_method="pypdfium2",
+            extraction_method="pypdfium2+PaddleOCR" if attempted else "pypdfium2",
+            errors=errors,
             ocr_required=bool(ocr_pages),
             ocr_required_pages=ocr_pages,
             extraction_status=status,  # type: ignore[arg-type]
             warnings=warnings,
             provenance={
+                "ocr_dpi": self.ocr.settings.pdf_dpi,
                 "pdf_library": "pypdfium2",
                 "page_count": len(pages_info),
                 "file_size_bytes": file_path.stat().st_size,
                 "coordinate_system": "pdf_points_top_left",
             },
-            performance=ExtractionPerformance(elapsed_ms=elapsed_ms, extraction_ms=elapsed_ms),
+            performance=ExtractionPerformance(elapsed_ms=elapsed_ms, extraction_ms=elapsed_ms, ocr_loaded=attempted and self.ocr.loaded),
         )

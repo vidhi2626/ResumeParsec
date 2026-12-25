@@ -21,7 +21,7 @@
 | Python 3.11 | **`3.11.9`** (`C:\Users\Legion\AppData\Local\Programs\Python\Python311\python.exe`, selected for project) |
 | pip | `26.3.1` (bound to Python 3.11) |
 | Git | `2.56.0.windows.3` |
-| LibreOffice | **Not found** (needed in Phase 3 for `.doc`/`.rtf`) |
+| LibreOffice | **`26.8.4.1`** (`C:\Program Files\LibreOffice\program\soffice.exe`, `700.3 MB`, installed Phase 3B) |
 | Tesseract | **Not found** (optional fallback in Phase 3) |
 
 ## 2. Production Target Environment (Confirmed Constraint)

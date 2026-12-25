@@ -254,9 +254,11 @@ def test_router_images_suspicious_doc_rtf_and_corrupt_docx(tmp_path: Path) -> No
     fake_doc.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1dummy")
     assert router.extract(fake_doc).extraction_status in {"unsupported", "failed"}
 
-    fake_rtf = tmp_path / "legacy.rtf"
-    fake_rtf.write_bytes(b"{\\rtf1\\ansi Hello}")
-    assert router.extract(fake_rtf).extraction_status in {"unsupported", "failed"}
+    valid_rtf = tmp_path / "legacy.rtf"
+    valid_rtf.write_bytes(b"{\\rtf1\\ansi Hello}")
+    rtf_doc = router.extract(valid_rtf)
+    assert rtf_doc.extraction_status == "success"
+    assert "Hello" in rtf_doc.original_extracted_text
 
 
 # --- Phase 3B Regression Tests (BUG-3B-01, BUG-3B-02, BUG-3B-03, Text Boxes, detected_format, LO Security) ---
@@ -388,3 +390,46 @@ def test_detected_format_mismatch_and_lo_security_profile(tmp_path: Path) -> Non
     assert 'oor:name="MacroSecurityLevel"' in xml_txt and "<value>3</value>" in xml_txt
     assert 'oor:name="DisableMacrosExecution"' in xml_txt and "<value>true</value>" in xml_txt
     assert 'oor:name="Link"' in xml_txt and "<value>0</value>" in xml_txt
+
+
+def test_libreoffice_genuine_doc_and_rtf_roundtrip_and_cleanup(tmp_path: Path) -> None:
+    import shutil
+    import tempfile
+    from src.extraction.doc_extractor import convert_via_libreoffice, find_soffice
+
+    soffice = find_soffice()
+    assert soffice is not None, "LibreOffice must be installed for Phase 3B final verification."
+
+    master = tmp_path / "master.docx"
+    d = Document()
+    d.sections[0].header.paragraphs[0].text = "LO_HEADER"
+    d.sections[0].footer.paragraphs[0].text = "LO_FOOTER"
+    d.add_heading("Alex Fictional", level=1)
+    d.add_paragraph("Python | SQL | Ingénieur | 日本語 | अमित")
+    t = d.add_table(rows=1, cols=2)
+    t.cell(0, 0).text = "Acme Lab"
+    t.cell(0, 1).text = "Engineer"
+    d.save(master)
+
+    before_tmps = set(Path(tempfile.gettempdir()).glob("resumeparsec_lo_*"))
+    router = FileRouter()
+    for target_ext in ("doc", "rtf"):
+        conv, td, err = convert_via_libreoffice(master, target_format=target_ext, timeout_seconds=30)
+        assert conv is not None and err is None, f"Failed synthetic {target_ext} creation: {err}"
+        src_file = tmp_path / f"sample.{target_ext}"
+        shutil.copy2(conv, src_file)
+        if td:
+            shutil.rmtree(td, ignore_errors=True)
+        orig_bytes = src_file.read_bytes()
+
+        res = router.extract(src_file, document_id=f"lo_{target_ext}")
+        assert res.extraction_status == "success"
+        assert res.source_format == target_ext
+        txt = res.original_extracted_text
+        for token in ("Alex Fictional", "Python", "Ingénieur", "日本語", "अमित", "Acme Lab", "Engineer"):
+            assert token in txt, f"Missing '{token}' in {target_ext} extraction: {txt!r}"
+        assert all(txt[b.char_start : b.char_end] == b.text for b in res.blocks)
+        assert src_file.read_bytes() == orig_bytes  # Source preserved untouched
+
+    after_tmps = set(Path(tempfile.gettempdir()).glob("resumeparsec_lo_*"))
+    assert len(after_tmps - before_tmps) == 0, "Temporary LibreOffice directories were not cleaned up!"

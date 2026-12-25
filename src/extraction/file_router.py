@@ -1,13 +1,14 @@
-"""Signature-based file router for digital extraction (no PaddleOCR/PaddlePaddle imports)."""
+"""Signature-based file router for digital and image extraction (no PaddleOCR/PaddlePaddle imports)."""
 
 from __future__ import annotations
 
 import time
 from pathlib import Path
 
-from src.extraction.base_extractor import BaseExtractor, make_error_document
+from src.extraction.base_extractor import BaseExtractor, make_error_document, source_document_id
 from src.extraction.doc_extractor import DocExtractor
 from src.extraction.docx_extractor import DocxExtractor
+from src.extraction.ocr import ImageExtractor, OCRService
 from src.extraction.pdf_extractor import PdfExtractor
 from src.extraction.rtf_extractor import RtfExtractor
 from src.extraction.txt_extractor import TxtExtractor
@@ -18,13 +19,16 @@ from src.schemas.document import CommonDocument, ExtractionPerformance
 class FileRouter:
     """Route files to the appropriate extractor based on actual detected format."""
 
-    def __init__(self) -> None:
+    def __init__(self, ocr: OCRService | None = None) -> None:
+        self.ocr = ocr or OCRService()
         self._extractors: dict[str, BaseExtractor] = {}
 
     def _get_extractor(self, fmt: str) -> BaseExtractor | None:
         if fmt not in self._extractors:
             if fmt == "pdf":
-                self._extractors[fmt] = PdfExtractor()
+                self._extractors[fmt] = PdfExtractor(ocr=self.ocr)
+            elif fmt in {"png", "jpeg"}:
+                self._extractors[fmt] = ImageExtractor(self.ocr)
             elif fmt == "docx":
                 self._extractors[fmt] = DocxExtractor()
             elif fmt == "doc":
@@ -39,7 +43,7 @@ class FileRouter:
 
     def extract(self, file_path: Path, document_id: str | None = None) -> CommonDocument:
         t_start = time.perf_counter()
-        doc_id = document_id or file_path.stem
+        doc_id = source_document_id(file_path, document_id)
 
         if not file_path.is_file():
             return make_error_document(
@@ -60,6 +64,7 @@ class FileRouter:
                 file_path,
                 document_id=doc_id,
                 source_format=info.original_extension or "unknown",
+                detected_format=info.detected_format,
                 extraction_method="file_router",
                 status="empty",
                 error="Zero-byte file.",
@@ -70,20 +75,10 @@ class FileRouter:
                 file_path,
                 document_id=doc_id,
                 source_format=info.original_extension or "unknown",
+                detected_format=info.detected_format,
                 extraction_method="file_router",
                 status="unsupported",
                 error=info.review_reason or "Suspicious/macro-enabled file rejected.",
-            )
-
-        # Images require Phase 3C PaddleOCR — flag explicitly without loading OCR.
-        if info.detected_format in {"png", "jpeg"}:
-            return make_error_document(
-                file_path,
-                document_id=doc_id,
-                source_format=info.original_extension or info.detected_format,
-                extraction_method="ocr_deferred_phase_3c",
-                status="ocr_required",
-                error="Image OCR is deferred to Phase 3C (PaddleOCR not loaded).",
             )
 
         route_key = info.detected_format
@@ -96,6 +91,7 @@ class FileRouter:
                 file_path,
                 document_id=doc_id,
                 source_format=info.original_extension or info.detected_format,
+                detected_format=info.detected_format,
                 extraction_method="file_router",
                 status="unsupported",
                 error=f"Unsupported or deferred format: {info.detected_format}",
@@ -104,8 +100,9 @@ class FileRouter:
         doc = extractor.extract(file_path, document_id=doc_id)
         total_ms = round((time.perf_counter() - t_start) * 1000, 3)
         ext_format = info.original_extension or info.detected_format
-        return doc.model_copy(
-            update={
+        return CommonDocument.model_validate(
+            {
+                **doc.model_dump(),
                 "source_format": ext_format,
                 "detected_format": info.detected_format,
                 "performance": ExtractionPerformance(
@@ -113,7 +110,7 @@ class FileRouter:
                     file_identification_ms=id_ms,
                     extraction_ms=doc.performance.extraction_ms,
                     peak_python_rss_mb=doc.performance.peak_python_rss_mb,
-                    ocr_loaded=False,
+                    ocr_loaded=doc.performance.ocr_loaded,
                 ),
             }
         )

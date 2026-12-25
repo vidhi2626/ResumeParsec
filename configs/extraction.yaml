@@ -13,7 +13,8 @@ docx:
   detect_embedded_images: true
 
 libreoffice:
-  executable: soffice
+  executable: C:\Program Files\LibreOffice\program\soffice.exe
+  version: "26.8.4.1"
   conversion_timeout_seconds: 30
   max_conversions: 1
   target_format_doc: docx
@@ -34,5 +35,10 @@ limits:
   max_pages: 15
 
 ocr:
-  enabled_in_phase_3b: false
-  lazy_load: true
+  enabled: true
+  language: en
+  cpu_threads: 4
+  max_pixels: 16000000
+  pdf_dpi: 144
+  low_confidence: 0.80
+  orientation_threshold: 0.78

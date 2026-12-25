@@ -12,7 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from src.extraction.base_extractor import BaseExtractor, make_error_document
+from src.extraction.base_extractor import BaseExtractor, make_error_document, source_document_id
 from src.extraction.docx_extractor import DocxExtractor
 from src.schemas.document import CommonDocument, ExtractionPerformance
 
@@ -61,6 +61,7 @@ def convert_via_libreoffice(
     source_path: Path,
     target_format: str = "docx",
     timeout_seconds: int = 30,
+    infilter: str | None = None,
 ) -> tuple[Path | None, Path | None, str | None]:
     """Convert a legacy document using an isolated, hardened LibreOffice profile.
 
@@ -86,12 +87,18 @@ def convert_via_libreoffice(
         "--norestore",
         "--invisible",
         f"-env:UserInstallation={profile_uri}",
-        "--convert-to",
-        target_format,
-        "--outdir",
-        str(out_dir),
-        str(source_path),
     ]
+    if infilter:
+        cmd.append(f"--infilter={infilter}")
+    cmd.extend(
+        [
+            "--convert-to",
+            target_format,
+            "--outdir",
+            str(out_dir),
+            str(source_path),
+        ]
+    )
     try:
         proc = subprocess.run(
             cmd,
@@ -128,9 +135,9 @@ class DocExtractor(BaseExtractor):
 
     def extract(self, file_path: Path, document_id: str | None = None) -> CommonDocument:
         t0 = time.perf_counter()
-        doc_id = document_id or file_path.stem
+        doc_id = source_document_id(file_path, document_id)
         converted, tmp_dir, err = convert_via_libreoffice(
-            file_path, target_format="docx", timeout_seconds=self._timeout
+            file_path, target_format="docx", timeout_seconds=self._timeout, infilter="MS Word 97"
         )
         if err or converted is None:
             return make_error_document(
@@ -149,10 +156,16 @@ class DocExtractor(BaseExtractor):
                 shutil.rmtree(tmp_dir, ignore_errors=True)
 
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 3)
-        return doc.model_copy(
-            update={
+        return CommonDocument.model_validate(
+            {
+                **doc.model_dump(),
                 "source_format": "doc",
                 "source_filename": file_path.name,
+                "detected_format": "ole_compound",
+                "blocks": [
+                    {**block.model_dump(), "extraction_provenance": "converted"}
+                    for block in doc.blocks
+                ],
                 "extraction_method": "libreoffice_headless+python_docx",
                 "provenance": {
                     **doc.provenance,

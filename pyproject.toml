@@ -25,5 +25,6 @@ include = ["src*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-v"
 python_files = ["test_*.py"]

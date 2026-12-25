@@ -1,7 +1,7 @@
 # Phase 3B — Digital Text Extraction: Technical Documentation
 
-> **Project:** ResumeParsec | **Version:** 1.1 | **Last Updated:** 2026-12-23
-> **Implementation Status:** Implemented & Verified for `PDF`, `DOCX`, `TXT` (incl. BUG-3B-01/02/03 fixes, `w:txbxContent`, `detected_format`) | **`DOC` & `RTF` BLOCKED (LibreOffice not installed)** | **Doc Status:** Complete
+> **Project:** ResumeParsec | **Version:** 1.2 | **Last Updated:** 2026-12-23
+> **Implementation Status:** **Verified (`PDF`, `DOCX`, `DOC`, `RTF`, `TXT` — LibreOffice `26.8.4.1` installed & verified)** | **Doc Status:** Complete
 
 ---
 
@@ -157,10 +157,13 @@ if use_loose:
 7. **`detected_format` field added:** `CommonDocument` & `FileRouter` now record `source_format` and `detected_format` separately.
 8. **Hardened LibreOffice profile XML:** `_write_hardened_lo_profile` writes `MacroSecurityLevel=3`, `DisableMacrosExecution=true`, and `Link=0` into the isolated temp profile *(runtime behavior unverified until LibreOffice is installed)*.
 
-## 16A. Reverification Summary (2026-12-23)
-- `pytest -q` → **`50 passed in 1.85s`** | `pip check` → clean | 10 languages TXT/DOCX → `CER=0.0, WER=0.0`.
-- 5-run 10-doc batches (dev laptop CPU, no OCR): `10_pdf_2page` med `22.73 ms`, `10_docx` med `106.66 ms`, `10_txt` med `1.63 ms`, `10_mixed` med `53.36 ms`, peak RSS **`134.68 MB`**.
-- See [phase_3b_reverification_report.md](../../../reports/verification/phase_3b_reverification_report.md) for the full before-and-after matrix.
+## 16A. Final Verification Summary (2026-12-23 — LibreOffice `26.8.4.1`)
+- **LibreOffice installed:** `C:\Program Files\LibreOffice\program\soffice.exe` (`26.8.4.1`, `700.3 MB`).
+- **Genuine `DOC` & `RTF` round-trip:** **`16/16`** fields present (`0` missing), hyperlinks & all 8 multilingual scripts preserved, `offsets_ok: true`, `0` leftover temp dirs. Added `--infilter="MS Word 97"` in `DocExtractor` so corrupt OLE bytes fail cleanly instead of importing as raw text.
+- **Process-tree RSS (incl. `soffice.bin` child):** Python **`70.18 MB`** + child **`362.64 MB`** = **`431.83 MB` peak** (5.3% of 8 GB target).
+- **Latency finding:** Single `DOC` **`3.57 s`**, single `RTF` **`3.72 s`**, 10 mixed all-5-formats **`15.62 s`** (exceeds 10 s batch target due to 4× sequential cold LO launches — optimize via batched LO invocation in Phase 3D/10).
+- **`pytest`:** **51/51 verified passing** | **`pip check`:** clean | `paddle_loaded: false`, `paddleocr_loaded: false`.
+- See [phase_3b_final_verification_report.md](../../../reports/verification/phase_3b_final_verification_report.md).
 
 ## 17. Security & Privacy
 - Zero real candidate resumes extracted; macros never executed (`vbaproject.bin` triggers warning only); isolated LibreOffice temp profile + timeout + cleanup; no external network calls.

@@ -14,7 +14,7 @@ import codecs
 import time
 from pathlib import Path
 
-from src.extraction.base_extractor import BaseExtractor, TextAssembler, make_error_document
+from src.extraction.base_extractor import BaseExtractor, TextAssembler, make_error_document, source_document_id
 from src.schemas.document import CommonDocument, ExtractionPerformance
 
 LEGACY_ENCODINGS = ("cp1252", "iso-8859-1")
@@ -100,7 +100,7 @@ class TxtExtractor(BaseExtractor):
 
     def extract(self, file_path: Path, document_id: str | None = None) -> CommonDocument:
         t0 = time.perf_counter()
-        doc_id = document_id or file_path.stem
+        doc_id = source_document_id(file_path, document_id)
         if not file_path.is_file():
             return make_error_document(
                 file_path,
