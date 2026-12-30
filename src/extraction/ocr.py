@@ -1,24 +1,25 @@
 """Local English OCR. One serialized predictor per long-lived service."""
 import hashlib
 import json
-import os
 import time
 import re
 import unicodedata
 from pathlib import Path
 from math import ceil, floor
+from statistics import median
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 from threading import Lock
 
 from src.extraction.ocr_geometry import SUSPECT, checked_quad, rectangle, upright_view
-from src.extraction.reading_order import reading_order, ruled_grid
+from src.extraction.reading_order import _rows, reading_order, ruled_grid
 
 import yaml
 from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.extraction.base_extractor import BaseExtractor, TextAssembler, make_error_document, source_document_id
+from src.resource_policy import load_resource_policy
 from src.schemas.document import CommonDocument, ExtractionPerformance, PageInfo
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,7 +31,7 @@ class OCRSettings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     language: Literal["en"] = "en"
     enabled: bool = True
-    cpu_threads: int = Field(4, ge=1, le=16)
+    cpu_threads: int = Field(default_factory=lambda: load_resource_policy().paddleocr_threads, ge=1, le=16)
     pdf_dpi: int = Field(144, ge=72, le=300)
     max_pixels: int = Field(16_000_000, gt=0)
     orientation_threshold: float = Field(.78, ge=0, le=1)
@@ -47,13 +48,17 @@ class OCRService:
     def __init__(self, settings=None, root=ROOT):
         self.root = Path(root).resolve()
         config = yaml.safe_load(self._config("extraction.yaml").read_text("utf8"))
-        self.settings = settings or OCRSettings(**config["ocr"])
+        self.resource_policy = load_resource_policy(self.root)
+        self.settings = settings or OCRSettings(**{"cpu_threads": self.resource_policy.paddleocr_threads, **config["ocr"]})
+        if self.settings.cpu_threads > self.resource_policy.paddleocr_threads:
+            raise ValueError("OCR threads exceed the configured deployment resource limit.")
         self.limits = config["limits"]
         self._lock = Lock()
         self._closed = False
         # oneDNN state can be thread-local even when calls never overlap.
         self._worker = None
         self._engine = None
+        self.loaded_model_identity = None
         self.init_seconds = self.predict_seconds = 0.0
         self.calls = 0
 
@@ -72,7 +77,10 @@ class OCRService:
         return self._engine is not None
 
     def _load(self):
-        manifest = json.loads(self._config("ocr_models.json").read_text())
+        if self.settings.cpu_threads > self.resource_policy.paddleocr_threads:
+            raise ValueError("OCR threads exceed the configured deployment resource limit.")
+        catalog = self._config("ocr_models.json").read_bytes()
+        manifest = json.loads(catalog)
         rec = REC[self.settings.language]
         paths = {}
         for name in (DET, rec):
@@ -85,17 +93,23 @@ class OCRService:
                     if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
                         raise ValueError(f"Invalid OCR checksum {name}/{file}")
             paths[name] = str(directory.resolve())
-        os.environ["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
-        os.environ["HF_HUB_OFFLINE"] = "1"
+        # Both model directories are local and verified above. Explicit paths
+        # bypass PaddleX model discovery and do not need host environment edits.
+        import cv2
         from paddleocr import PaddleOCR
 
-        return PaddleOCR(
+        self.resource_policy.configure_opencv(cv2)
+
+        engine = PaddleOCR(
             text_detection_model_name=DET, text_detection_model_dir=paths[DET],
             text_recognition_model_name=rec, text_recognition_model_dir=paths[rec],
             device="cpu", cpu_threads=self.settings.cpu_threads, enable_mkldnn=True,
             use_doc_orientation_classify=False, use_doc_unwarping=False,
             use_textline_orientation=False, text_rec_score_thresh=0.0,
         )
+        self.loaded_model_identity = (self.root, self.settings.language, self.settings.cpu_threads,
+                                      hashlib.sha256(catalog).hexdigest())
+        return engine
 
     def predict(self, image):
         with self._lock:
@@ -127,6 +141,7 @@ class OCRService:
                 self._worker.shutdown(wait=True)
                 self._worker = None
             self._engine = None
+            self.loaded_model_identity = None
 
     def validate_size(self, width, height):
         if min(width, height) < 1 or max(width, height) > 20000 or (
@@ -140,7 +155,7 @@ class OCRService:
         if not self.settings.enabled:
             page.ocr_status = "disabled"
             return
-        if all(a == b for a, b in image.getextrema()):
+        if all(a == b and a >= 245 for a, b in image.getextrema()):
             page.ocr_status = "blank"
             warnings.append(f"Page {number}: uniform raster, OCR skipped")
             return
@@ -154,10 +169,14 @@ class OCRService:
             return predictions
 
         view, lines, angle, suspect = upright_view(image, detect, self.settings.orientation_threshold)
+        if not embedded and len(lines) == 1 and isolated_graphic(view, lines[0]):
+            page.ocr_status = "no_text_graphic"
+            warnings.append(f"Page {number}: isolated oversized filled graphic, no text detected")
+            return
         if angle:
             warnings.append(f"Page {number}: OCR region corrected {angle} degrees counterclockwise")
         orientation = {0: 1, 90: 8, 180: 3, 270: 6}[angle]
-        ordered = reading_order(lines, box=lambda line: rectangle(line[2]),
+        ordered = reading_order(lines, box=ordering_boxes(lines),
                                 ruled=len(lines) >= 4 and ruled_grid(view))
         for text, score, points in ordered:
             mapped = [transform(*inverse_orientation(x, y, *image.size, orientation))
@@ -219,6 +238,55 @@ def is_solid_shape(image, prediction):
             and center.getextrema()[1] < threshold)
 
 
+def isolated_graphic(image, prediction):
+    """Require the only visible ink to be inside an oversized filled candidate."""
+    text, _, points = prediction
+    if text.strip() != "\u2022" or not is_solid_shape(image, prediction):
+        return False
+    box = rectangle(points)
+    if min(box.x1 - box.x0, box.y1 - box.y0) < .12 * min(image.size):
+        return False
+    gray = image.convert("L")
+    crop = gray.crop((floor(box.x0), floor(box.y0), ceil(box.x1), ceil(box.y1)))
+    dark, light = crop.getextrema()
+    threshold = ceil((dark+light) / 2)
+    return sum(gray.histogram()[:threshold]) == sum(crop.histogram()[:threshold])
+
+
+def ordering_slope(lines):
+    """Use corroborating OCR edge angles for ordering without remapping stored boxes."""
+    slopes = []
+    for _, _, points in lines:
+        (x0, y0), (x1, y1), *_ = points
+        dx = x1 - x0
+        if dx <= max(12, rectangle(points).y1 - rectangle(points).y0):
+            continue
+        slope = (y1 - y0) / dx
+        if .02 <= abs(slope) <= .20:
+            slopes.append(slope)
+    if len(slopes) < 3:
+        return 0
+    candidate = median(slopes)
+    return candidate if sum(abs(s - candidate) < .04 for s in slopes) >= 3 else 0
+
+
+def ordering_boxes(lines):
+    def original(line):
+        return rectangle(line[2])
+
+    slope = ordering_slope(lines)
+    if not slope:
+        return original
+
+    def projected(line):
+        return rectangle([(x + slope*y, y - slope*x) for x, y in line[2]])
+
+    def row_pairs(box):
+        return sum(len(row) * (len(row)-1) // 2 for row in _rows(lines, box))
+
+    return projected if row_pairs(projected) > row_pairs(original) else original
+
+
 class ImageExtractor(BaseExtractor):
     def __init__(self, service):
         self.service = service
@@ -260,12 +328,12 @@ class ImageExtractor(BaseExtractor):
             page.ocr_status = "failed"
             errors.append(f"Page 1: {exc}")
         page.char_count = len(assembler.full_text)
-        page.ocr_required = page.ocr_status != "success"
+        page.ocr_required = page.ocr_status not in {"success", "blank", "no_text_graphic"}
         page.errors = errors.copy()
         page.warnings = warnings.copy()
         if errors:
             page.extraction_status = "partial" if assembler.blocks else "failed"
-        elif page.ocr_status == "blank":
+        elif page.ocr_status in {"blank", "no_text_graphic"}:
             page.extraction_status = "empty"
         elif page.ocr_required:
             page.extraction_status = "partial" if assembler.blocks else "ocr_required"
@@ -275,7 +343,7 @@ class ImageExtractor(BaseExtractor):
             document_id=doc_id, source_filename=file_path.name, source_format=fmt, detected_format=fmt,
             pages=[page], blocks=assembler.blocks, original_extracted_text=assembler.full_text,
             extraction_method="Pillow+PaddleOCR", warnings=warnings, errors=errors,
-            extraction_status="ocr_required" if page.ocr_required else "success",
+            extraction_status=("ocr_required" if page.ocr_required and not errors else page.extraction_status),
             ocr_required=page.ocr_required, ocr_required_pages=[1] if page.ocr_required else [],
             provenance={"coordinate_system": "image_pixels_top_left", "language": "en"},
             performance=ExtractionPerformance(extraction_ms=(time.perf_counter()-start)*1000,

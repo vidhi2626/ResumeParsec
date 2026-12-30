@@ -16,6 +16,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.extraction.file_router import FileRouter  # noqa: E402
+from src.extraction.ocr import OCRService, OCRSettings  # noqa: E402
 from src.schemas.document import CommonDocument, TextBlock  # noqa: E402
 
 
@@ -222,7 +223,8 @@ def test_pdf_single_column_two_column_scanned_and_mixed(tmp_path: Path) -> None:
     # 3. Scanned (image-only) PDF flagged ocr_required without running OCR
     p_scan = tmp_path / "scanned.pdf"
     Image.new("RGB", (400, 100), "white").save(p_scan, "PDF")
-    d_scan = router.extract(p_scan, document_id="pdf_scan")
+    with OCRService(OCRSettings(enabled=False)) as disabled:
+        d_scan = FileRouter(disabled).extract(p_scan, document_id="pdf_scan")
     assert d_scan.extraction_status == "ocr_required"
     assert d_scan.ocr_required is True
     assert d_scan.ocr_required_pages == [1]
@@ -236,11 +238,13 @@ def test_pdf_single_column_two_column_scanned_and_mixed(tmp_path: Path) -> None:
 
 
 def test_router_images_suspicious_doc_rtf_and_corrupt_docx(tmp_path: Path) -> None:
-    router = FileRouter()
     img = tmp_path / "scan.png"
     Image.new("RGB", (50, 50), "white").save(img)
-    assert router.extract(img).extraction_status == "ocr_required"
+    with OCRService(OCRSettings(enabled=False)) as disabled:
+        router = FileRouter(disabled)
+        assert router.extract(img).extraction_status == "ocr_required"
 
+    router = FileRouter()
     macro = tmp_path / "bad.docm"
     macro.write_bytes(b"PK\x03\x04dummy")
     assert router.extract(macro).extraction_status == "unsupported"

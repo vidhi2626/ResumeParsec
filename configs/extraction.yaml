@@ -37,7 +37,6 @@ limits:
 ocr:
   enabled: true
   language: en
-  cpu_threads: 4
   max_pixels: 16000000
   pdf_dpi: 144
   low_confidence: 0.80

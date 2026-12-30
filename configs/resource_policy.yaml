@@ -1,0 +1,15 @@
+# CPU-only deployment settings. Hardware discovery does not raise these limits.
+application_memory_mib: 2048
+sample_interval_ms: 20
+max_concurrent_batches: 1
+max_concurrent_documents: 3
+max_concurrent_legacy_conversions: 2
+paddleocr_threads: 4
+opencv_threads: 1
+libreoffice_threads: 1
+pytorch_intra_op_threads: 2
+pytorch_inter_op_threads: 1
+onnx_intra_op_threads: 2
+onnx_inter_op_threads: 1
+# A non-null value requires a verified OS enforcement backend.
+hard_cpu_percent: null

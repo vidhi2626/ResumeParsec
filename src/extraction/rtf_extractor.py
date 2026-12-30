@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import shutil
 import time
 from pathlib import Path
 
 from src.extraction.base_extractor import BaseExtractor, make_error_document, source_document_id
+from src.converter_process import owned_converter_directory
 from src.extraction.doc_extractor import convert_via_libreoffice
 from src.extraction.docx_extractor import DocxExtractor
 from src.schemas.document import CommonDocument, ExtractionPerformance
@@ -35,11 +35,8 @@ class RtfExtractor(BaseExtractor):
                 error=err or "Conversion failed.",
                 provenance={"conversion_attempts": 1, "max_conversions": 1},
             )
-        try:
+        with owned_converter_directory(tmp_dir):
             doc = self._docx.extract(converted, document_id=doc_id)
-        finally:
-            if tmp_dir:
-                shutil.rmtree(tmp_dir, ignore_errors=True)
 
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 3)
         return CommonDocument.model_validate(

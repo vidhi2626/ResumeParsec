@@ -93,8 +93,8 @@ def _emit_paragraph(
     txbx_warning_flag: list[bool] | None = None,
 ) -> None:
     """Emit paragraph text, hyperlinks, and any anchored `w:txbxContent` text boxes."""
-    text = paragraph.text.strip()
-    if text:
+    text = paragraph.text
+    if text.strip():
         style_name = (paragraph.style.name or "").lower() if paragraph.style else ""
         btype = (
             "heading"
@@ -241,8 +241,8 @@ class DocxExtractor(BaseExtractor):
         # Headers first (deduplicated across sections)
         for section in doc.sections:
             for p in section.header.paragraphs:
-                text = p.text.strip()
-                if text and text not in seen_headers:
+                text = p.text
+                if text.strip() and text not in seen_headers:
                     seen_headers.add(text)
                     assembler.add_block(
                         text,
@@ -275,8 +275,8 @@ class DocxExtractor(BaseExtractor):
         # Footers last
         for section in doc.sections:
             for p in section.footer.paragraphs:
-                text = p.text.strip()
-                if text and text not in seen_footers:
+                text = p.text
+                if text.strip() and text not in seen_footers:
                     seen_footers.add(text)
                     assembler.add_block(
                         text,

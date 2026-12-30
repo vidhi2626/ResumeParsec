@@ -1,0 +1,61 @@
+{
+  "fullName": "Rahul Mehta",
+  "firstName": "Rahul",
+  "lastName": "Mehta",
+  "email": "rahul.mehta@gmail.com",
+  "contactNo": "+91 98765 43210",
+  "baseContactNo": "98765 43210",
+  "totalExperience": "9.5",
+  "pincode": "380015",
+  "nationality": "Indian",
+  "skills": "Java, Spring Boot, Microservices, Elasticsearch, MySQL, AWS, Docker, Kubernetes, REST API, Git, Jenkins, Leadership, Team Management",
+  "location": "Ahmedabad, Gujarat, India",
+  "linkedinUrl": "https://www.linkedin.com/in/rahulmehta",
+  "currentEmployer": "Infosys Limited",
+  "currentDesignation": "Technical Lead",
+  "gender": "M",
+  "X(twitterUrl)": "https://x.com/rahulmehta",
+  "xing": "https://www.xing.com/profile/Rahul_Mehta",
+  "facebook": "https://www.facebook.com/rahul.mehta",
+  "stackOverflow": "https://stackoverflow.com/users/1234567/rahul-mehta",
+  "industryExpertise": "Information Technology#Banking",
+  "executiveLevel": "",
+  "tenureStability": "Highly Stable",
+  "profileSummary": "Results-driven Technical Lead with 9+ years of experience in the Information Technology and Banking industry, specializing in Java, Spring Boot, microservices architecture and Elasticsearch-based search solutions. Proven track record of leading cross-functional teams and delivering scalable enterprise applications.",
+  "langProficiencyMap": [
+    { "language": "English", "proficiency": "FULL_PROFESSIONAL_PROFICIENCY" },
+    { "language": "Hindi", "proficiency": "NATIVE_OR_BILINGUAL_PROFICIENCY" },
+    { "language": "Gujarati", "proficiency": "NATIVE_OR_BILINGUAL_PROFICIENCY" }
+  ],
+  "education": [
+    { "degree": "Master of Computer Applications", "institute": "Gujarat University", "startDate": "2015-06-01", "endDate": "2017-05-01" },
+    { "degree": "Bachelor of Science in Computer Science", "institute": "St. Xavier's College, Ahmedabad", "startDate": "2012-06-01", "endDate": "2015-04-01" }
+  ],
+  "certifications": [
+    { "name": "AWS Certified Solutions Architect - Associate", "date": "2022-03-15" },
+    { "name": "Oracle Certified Professional, Java SE 11 Developer", "date": "2019-08-01" }
+  ],
+  "honoursAwards": [
+    { "name": "Star Performer Award", "authority": "Infosys Limited", "date": "2023-04-01" },
+    { "name": "Best Innovation Award", "authority": "TCS", "date": "2019-01-01" }
+  ],
+  "courses": "Docker and Kubernetes Bootcamp, Elasticsearch Engineer Training, Agile Scrum Workshop",
+  "extracurricularActivities": "Cricket, Chess Club, Inter-college Debate Competition",
+  "volunteers": "Teaching underprivileged children at Pratham NGO, Blood donation camps",
+  "employmentHistory": [
+    {
+      "companyName": "Infosys Limited",
+      "designation": "Technical Lead",
+      "startDate": "2020-07-01",
+      "endDate": "",
+      "description": "• Leading a team of 8 developers building microservices for a banking platform using Java and Spring Boot\n• Designed Elasticsearch-based candidate search reducing query latency by 40%\n• Migrated legacy applications to AWS using Docker and Kubernetes\n• Set up CI/CD pipelines with Jenkins and Git"
+    },
+    {
+      "companyName": "Tata Consultancy Services",
+      "designation": "Software Engineer",
+      "startDate": "2017-07-01",
+      "endDate": "2020-06-30",
+      "description": "• Developed REST APIs for core banking modules using Java and Spring\n• Optimized MySQL queries improving report generation performance by 30%\n• Participated in Agile ceremonies and code reviews"
+    }
+  ]
+}

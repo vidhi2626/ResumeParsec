@@ -14,8 +14,8 @@ import codecs
 import time
 from pathlib import Path
 
-from src.extraction.base_extractor import BaseExtractor, TextAssembler, make_error_document, source_document_id
-from src.schemas.document import CommonDocument, ExtractionPerformance
+from src.extraction.base_extractor import BaseExtractor, make_error_document, source_document_id
+from src.schemas.document import CommonDocument, ExtractionPerformance, TextBlock
 
 LEGACY_ENCODINGS = ("cp1252", "iso-8859-1")
 
@@ -138,28 +138,18 @@ class TxtExtractor(BaseExtractor):
                 provenance={"encoding": used_encoding, "file_size_bytes": len(raw_bytes)},
             )
 
-        assembler = TextAssembler()
-        lines = decoded.splitlines()
-        if not any(line.strip() for line in lines):
-            return make_error_document(
-                file_path,
-                document_id=doc_id,
-                source_format="txt",
-                detected_format="txt",
-                extraction_method="stdlib_txt",
-                status="empty",
-                error="TXT file contains only whitespace.",
-            )
-
-        for line in lines:
+        blocks = []
+        offset = 0
+        for segment in decoded.splitlines(keepends=True):
+            line = segment.splitlines()[0]
             if line.strip():
-                assembler.add_block(
-                    line,
-                    block_type="plain_text",
-                    page_number=None,
-                    bbox=None,
+                index = len(blocks)
+                blocks.append(TextBlock(
+                    block_id=f"b_{index:05d}", text=line, block_type="plain_text",
+                    reading_order=index, char_start=offset, char_end=offset + len(line),
                     extraction_method="stdlib_txt",
-                )
+                ))
+            offset += len(segment)
 
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 3)
         return CommonDocument(
@@ -167,12 +157,13 @@ class TxtExtractor(BaseExtractor):
             source_format="txt",
             detected_format="txt",
             source_filename=file_path.name,
-            original_extracted_text=assembler.full_text,
+            original_extracted_text=decoded,
             pages=[],
-            blocks=assembler.blocks,
+            blocks=blocks,
             extraction_method="stdlib_txt",
-            extraction_status="success",
+            extraction_status="success" if blocks else "empty",
             warnings=warnings,
+            errors=[] if blocks else ["TXT file contains only whitespace."],
             provenance={"encoding": used_encoding, "file_size_bytes": len(raw_bytes)},
             performance=ExtractionPerformance(elapsed_ms=elapsed_ms, extraction_ms=elapsed_ms),
         )

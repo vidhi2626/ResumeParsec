@@ -119,7 +119,8 @@ class PageInfo(BaseModel):
     is_scanned_suspect: bool = False
     is_mixed_content: bool = False
     ocr_required: bool = False
-    ocr_status: Literal["unused", "blank", "empty", "failed", "success", "disabled", "low_confidence_orientation_suspect"] = "unused"
+    ocr_status: Literal["unused", "blank", "no_text_graphic", "empty", "failed", "success", "disabled",
+                        "low_confidence_orientation_suspect"] = "unused"
     exif_orientation: int | None = Field(default=None, ge=1, le=8)
     unusable_text_layer: bool = False
 

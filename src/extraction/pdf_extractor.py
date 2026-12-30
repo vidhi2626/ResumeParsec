@@ -120,27 +120,6 @@ def _group_chars_into_lines(textpage, page_height: float, y_tol: float = 3.5) ->
     return lines
 
 
-def _sort_reading_order(lines: list[_RawLine], page_width: float) -> list[_RawLine]:
-    """Column-aware reading-order sort (2-column detection via vertical gutter heuristic)."""
-    if len(lines) < 4 or page_width <= 0:
-        return sorted(lines, key=lambda ln: (ln.y0, ln.x0))
-
-    mid = page_width * 0.5
-    left_col = [ln for ln in lines if ln.x1 <= mid + 18.0]
-    right_col = [ln for ln in lines if ln.x0 >= mid - 18.0 and ln.x1 > mid + 18.0]
-    spanning = [ln for ln in lines if ln not in left_col and ln not in right_col]
-
-    # Treat as two-column only if both columns have meaningful content & limited spanning lines.
-    if len(left_col) >= 2 and len(right_col) >= 2 and len(spanning) <= max(2, len(lines) // 4):
-        top_span = sorted([ln for ln in spanning if ln.y0 < min(left_col[0].y0, right_col[0].y0)], key=lambda ln: (ln.y0, ln.x0))
-        bottom_span = sorted([ln for ln in spanning if ln not in top_span], key=lambda ln: (ln.y0, ln.x0))
-        left_sorted = sorted(left_col, key=lambda ln: (ln.y0, ln.x0))
-        right_sorted = sorted(right_col, key=lambda ln: (ln.y0, ln.x0))
-        return top_span + left_sorted + right_sorted + bottom_span
-
-    return sorted(lines, key=lambda ln: (ln.y0, ln.x0))
-
-
 # PDFium calls must not overlap across worker threads.
 _PDF_LOCK = Lock()
 
@@ -282,6 +261,7 @@ class PdfExtractor(BaseExtractor):
         warnings: list[str] = []
         errors = []
         attempted = False
+        blank_separators = 0
 
         try:
             if len(doc) > self.ocr.limits["max_pages"]:
@@ -292,6 +272,7 @@ class PdfExtractor(BaseExtractor):
                 page = textpage = None
                 page_text = TextAssembler()
                 mixed_grid = False
+                needs_ocr = False
                 warning_start = len(warnings)
                 try:
                     page = doc[p_idx]
@@ -328,8 +309,7 @@ class PdfExtractor(BaseExtractor):
                     if not unusable_layer and clean_len > 0:
                         bounds = page.get_bbox()
                         lines = _group_chars_into_lines(textpage, bounds[3], y_tol=self._y_tol)
-                        ordered = _sort_reading_order(lines, bounds[2] - bounds[0])
-                        for ln in ordered:
+                        for ln in lines:
                             page_text.add_block(
                                 ln.text,
                                 block_type="pdf_line",
@@ -344,7 +324,7 @@ class PdfExtractor(BaseExtractor):
                         regions = [image_bounds(obj) for obj in images] if is_mixed else []
                         mixed_grid = read_raster(page, info, regions, self.ocr, page_text, warnings)
                         info.char_count = sum(len(block.text) for block in page_text.blocks)
-                        info.ocr_required = info.ocr_status != "success"
+                        info.ocr_required = info.ocr_status not in {"success", "blank", "no_text_graphic"}
                         if info.ocr_required:
                             ocr_pages.append(page_num)
                 except Exception as exc:
@@ -366,16 +346,20 @@ class PdfExtractor(BaseExtractor):
                 blocks = page_text.blocks
                 if info.errors:
                     info.extraction_status = "partial" if blocks else "failed"
-                elif info.ocr_status == "blank" and not blocks:
+                elif info.ocr_status in {"blank", "no_text_graphic"} and not blocks:
                     info.extraction_status = "empty"
                 elif info.ocr_required:
                     info.extraction_status = "partial" if blocks else "ocr_required"
                 else:
                     info.extraction_status = "success" if blocks else "empty"
-                if pages_info[-1].is_mixed_content and any(block.polygon for block in blocks):
+                if blocks and (not needs_ocr or info.is_mixed_content):
                     blocks = reading_order(blocks, ruled=mixed_grid)
-                for block in blocks:
-                    assembler.append_block(block)
+                if not blocks and info.extraction_status == "empty" and assembler.blocks:
+                    blank_separators += 1
+                for index, block in enumerate(blocks):
+                    assembler.append_block(block, separator="\n" * (1 + (blank_separators if index == 0 else 0)))
+                if blocks or info.extraction_status != "empty":
+                    blank_separators = 0
         finally:
             doc.close()
 
@@ -386,8 +370,10 @@ class PdfExtractor(BaseExtractor):
             status = "ocr_required"
         elif ocr_pages:
             status = "partial_ocr_required"
-        else:
+        elif assembler.blocks:
             status = "success"
+        else:
+            status = "empty"
 
         return CommonDocument(
             document_id=doc_id,

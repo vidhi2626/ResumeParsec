@@ -67,7 +67,8 @@ def measure(root, sources):
     monitor = Thread(target=sample)
     monitor.start()
     try:
-        with CountingOCRService() as ocr, ExtractionStore(root / "output", router=FileRouter(ocr)) as store:
+        with CountingOCRService() as ocr, ExtractionStore(root / "output", router=FileRouter(ocr),
+                                                         router_policy_id="benchmark-counting-ocr-v1") as store:
             for label in ("cold", "warm"):
                 start = perf_counter()
                 manifest = store.run(sources)

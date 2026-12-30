@@ -77,14 +77,14 @@ class TextAssembler:
             )
         )
 
-    def append_block(self, block: TextBlock) -> None:
+    def append_block(self, block: TextBlock, *, separator: str = "\n") -> None:
         """Copy an extracted block and assign document-level offsets and order."""
         self.add_block(
             block.text, block_type=block.block_type, page_number=block.page_number,
             bbox=block.bbox, extraction_method=block.extraction_method,
             ocr_required=block.ocr_required, hyperlink_url=block.hyperlink_url,
             polygon=block.polygon, confidence=block.confidence, model_id=block.model_id,
-            extraction_provenance=block.extraction_provenance,
+            extraction_provenance=block.extraction_provenance, separator=separator,
         )
 
     @property

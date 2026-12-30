@@ -2,6 +2,7 @@
 import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 from pathlib import Path
 from threading import Event
 
@@ -9,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from src.extraction.file_router import FileRouter
-from src.schemas.extraction_storage import PipelineVersion, RunEntry
+from src.schemas.extraction_storage import PersistedDocument, PipelineVersion, RunEntry, RunManifest
 from src.schemas.document import PageInfo
 from src.storage import extraction
 from src.storage.extraction import ExtractionStore, Source, StorageError, digest_file
@@ -329,22 +330,64 @@ def test_read_validates_ids_before_io(store, run_id, document_id):
     assert not store.root.exists()
 
 
-def test_old_checkpoint_remains_readable(store, tmp_path, monkeypatch):
-    item = source(tmp_path, doc_id="Authorized_56.v1")
+def _write_archival_checkpoint(store, item, *, pending=None):
+    doc = store.router.extract(item.path, item.document_id).model_copy(
+        update={"pages": [PageInfo(page_number=1, ocr_required=True)]}
+    )
     version = PipelineVersion(pipeline_version="3D.2", configuration_sha256="f"*64)
-    with ExtractionStore(store.root, router=store.router, version=version) as previous:
-        doc = store.router.extract(item.path, item.document_id).model_copy(
-            update={"pages": [PageInfo(page_number=1, ocr_required=True)]}
-        )
-        with monkeypatch.context() as patch:
-            patch.setattr(previous.router, "extract", lambda *a, **k: doc)
-            patch.setattr(extraction, "_outcome", extraction._legacy_outcome)
-            previous.run([item], run_id=RUN)
+    entry = RunEntry(document_id=item.document_id, source_sha256=digest_file(item.path))
+    artifact = PersistedDocument(run_id=RUN, logical_document_id=item.document_id,
+                                 source_sha256=entry.source_sha256, version=version, document=doc)
+    key = sha256(item.document_id.encode("utf-8")).hexdigest()
+    relative = f"documents/{RUN}/{key}.json"
+    output = store.root / relative
+    output.parent.mkdir(parents=True)
+    output.write_text(artifact.model_dump_json(), encoding="utf-8")
+    assert extraction._outcome(artifact) == "partial"
+    entry = RunEntry.model_validate({
+        **entry.model_dump(), "output_path": relative, "output_sha256": digest_file(output),
+        "outcome": "successful", "extraction_status": "success", "persistence_status": "persisted",
+    })
+    at = extraction._now()
+    entries = [entry]
+    if pending is not None:
+        entries.append(RunEntry(document_id=pending.document_id, source_sha256=digest_file(pending.path)))
+    manifest = RunManifest(run_id=RUN, version=version, started_at=at,
+                           completed_at=at if pending is None else None,
+                           duration_seconds=0 if pending is None else None, entries=entries)
+    path = manifest_path(store)
+    path.parent.mkdir()
+    path.write_bytes(extraction._manifest_bytes(manifest))
+    return doc
+
+
+def test_old_checkpoint_remains_readable(store, tmp_path):
+    item = source(tmp_path, doc_id="Authorized_56.v1")
+    doc = _write_archival_checkpoint(store, item)
     original = manifest_path(store).read_bytes()
     assert store.load_document(RUN, item.document_id).document == doc
     with pytest.raises(StorageError, match="Use a new run ID"):
         store.run([item], run_id=RUN)
     assert manifest_path(store).read_bytes() == original
+
+
+def test_archival_incomplete_checkpoint_is_readable_but_never_resumed(store, tmp_path):
+    first = source(tmp_path)
+    pending = source(tmp_path, "pending.txt", doc_id="pending")
+    doc = _write_archival_checkpoint(store, first, pending=pending)
+    before = {f: f.read_bytes() for f in store.root.rglob("*.json")}
+    with ExtractionStore(store.root, version=PipelineVersion(
+        pipeline_version="3D.2", configuration_sha256="f"*64,
+    )) as archival:
+        assert archival.load_verified_artifact(RUN, first.document_id).record.document == doc
+        assert archival.load_verified_artifact(RUN, first.document_id).outcome == "successful"
+        with pytest.raises(StorageError, match="no persisted checkpoint"):
+            archival.load_document(RUN, pending.document_id)
+        with pytest.raises(StorageError, match="read-only"):
+            archival.run([first, pending], run_id=RUN)
+    with pytest.raises(StorageError, match="Use a new run ID"):
+        store.run([first, pending], run_id=RUN)
+    assert {f: f.read_bytes() for f in store.root.rglob("*.json")} == before
 
 
 def test_fingerprint_reproducibility_and_runtime_inputs(store, tmp_path, monkeypatch):
